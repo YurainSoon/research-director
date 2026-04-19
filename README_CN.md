@@ -79,6 +79,8 @@
 └─────────────────────────────────────────────┘
 ```
 
+**四个 loop 概述。** *Loop 1* 是 Phase 0 的 Scout ↔ Refiner idea 迭代打磨。*Loop 2* 是 Phase 0 的对抗式压力测试，失败则退回 Loop 1。*Loop 3a / Loop 3b* 是 Phase 2 的恢复链路：3a 根据 Analyst 的 code-bug 诊断只重写指定模块；3b 在失败更深时回退到 spec，甚至进一步回退到 idea。*Loop 4* 是 Phase 5 的补证环节——reviewer 指出 Fatal / Major 缺口时，Main Agent 回到 Phase 3 或 Phase 4 补实验证据。
+
 完整管线和四个 loop 的详细描述见 [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md)（英文）。
 
 ---
@@ -143,7 +145,7 @@ project_root/
 
 1. 先装 [Claude Code](https://docs.claude.com/en/docs/claude-code)（如尚未安装）。
 2. clone 本仓库，`cd` 进入项目目录。
-3. 配置你的执行环境。`run-experiment` 期望你的环境能够：(a) 执行 Runner 的 invocation command；(b) 把 stdout+stderr 捕获到 `phase_2_verification/results/log_{n}.txt`；(c) 进程退出时写一个 sentinel `log_{n}.done`；(d) 以 detached 方式运行，会话结束不会杀掉进程。本地 Python、远端 SSH（可配 SSHFS mount）、SLURM、容器都可以 —— skill 本身 backend-agnostic。建议在项目根的 `CLAUDE.md` 里写清你选的方案，这样每次开 session 都能按同一个假设启动。
+3. 配置你的执行环境。`run-experiment` 期望你的环境能够：(a) 执行 Runner 的 invocation command；(b) 把 stdout+stderr 捕获到 `phase_2_verification/results/log_{n}.txt`；(c) 进程退出时写一个 sentinel `log_{n}.done`；(d) 以 detached 方式运行，会话结束不会杀掉进程。本地 Python、远端 SSH（可选配 SSHFS mount）、SLURM、Docker 容器都已覆盖。把 [`CLAUDE.md.example`](CLAUDE.md.example) 拷贝为 `CLAUDE.md`，挑选匹配你环境的 backend 片段，填入占位符即可。
 4. 在 Claude Code 中打开项目，输入 `start session`。`session-start` skill 会读 `PROJECT_STATE.md` 恢复上下文。
 5. 给出你的研究 idea 作为起点，让 Main Agent 驱动 Loop 1。
 
@@ -153,7 +155,7 @@ project_root/
 
 ## 当前状态
 
-框架端到端完成 —— Phase 0–6 所有模块都已建好（`.claude/skills/` + `.claude/agents/`）。已知待完善的部分见下方 TODO。
+框架结构完整 —— Phase 0–6 所有模块都已建好（`.claude/skills/` + `.claude/agents/`）—— 但尚未针对真实研究 idea 跑过完整端到端流程。见下方 TODO #3。
 
 ---
 
@@ -163,7 +165,7 @@ project_root/
 
 2. **Execution backend 抽象。** `run-experiment` 已经定义了四点执行契约，但还没有一个配置层用于选择 backend。未来的 `execution.yaml` + `execution_backends/` 层应该让用户声明一次自己的 backend（local / remote SSH / SLURM / container），所有 skill 直接读配置，不再即席拼装。
 
-3. **端到端 demo。** 框架已经设计和搭建完成，但尚未针对真实研究 idea 跑过完整端到端流程。需要一个小而可行的 idea 作为参考实例，既用来验证管线的实际行为，也给外部读者一个具体的样板。
+3. **端到端 demo。** 框架已经设计和搭建完成，但尚未针对真实研究 idea 跑过完整端到端流程。需要一个小而可行的 idea 作为参考实例，既用来验证管线的实际行为，也给外部读者一个具体的样板。*这是目前影响外部采用的最高优先级缺口。*
 
 4. **论文插图生成。** 框架目前不支持自动生成论文插图 —— 主实验结果图、架构图、定性样例等。Writer 只产出文字 + 内联 claim-evidence trace，插图仍需在 Phase 6 之后手动处理。
 

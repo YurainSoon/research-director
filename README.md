@@ -79,6 +79,8 @@ User provides raw idea
 └─────────────────────────────────────────────┘
 ```
 
+**The four loops.** *Loop 1* is Scout ↔ Refiner idea refinement (Phase 0). *Loop 2* is adversarial stress-testing, with retreat-on-fail back to Loop 1 (Phase 0). *Loop 3a* and *Loop 3b* are Phase 2 recovery: 3a re-implements a specific module after an Analyst code-bug diagnosis; 3b retreats to the spec — or further, to the idea — when the failure is deeper. *Loop 4* is Phase 5 supplementary evidence: a reviewer found a Fatal/Major gap and the Main Agent routes back to Phase 3 or Phase 4 to collect missing evidence.
+
 See [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md) for the full pipeline and the four loops in detail.
 
 ---
@@ -143,7 +145,7 @@ project_root/
 
 1. Install [Claude Code](https://docs.claude.com/en/docs/claude-code) if you haven't already.
 2. Clone this repo and `cd` into it.
-3. Configure your execution environment. `run-experiment` expects a setup that can (a) execute the Runner's invocation command, (b) capture stdout+stderr to `phase_2_verification/results/log_{n}.txt`, (c) write a sentinel `log_{n}.done` on exit, (d) run detached so the launch survives session termination. Local Python, remote SSH (optionally with SSHFS mount), SLURM, or container are all fine — the skill is backend-agnostic. Document your choice in `CLAUDE.md` at the project root so sessions start with the same assumption each time.
+3. Configure your execution environment. `run-experiment` expects a setup that can (a) execute the Runner's invocation command, (b) capture stdout+stderr to `phase_2_verification/results/log_{n}.txt`, (c) write a sentinel `log_{n}.done` on exit, (d) run detached so the launch survives session termination. Local Python, remote SSH (with or without SSHFS), SLURM, and Docker are all supported. Copy [`CLAUDE.md.example`](CLAUDE.md.example) to `CLAUDE.md`, pick the backend block that matches your setup, and fill in the placeholders.
 4. Open the project in Claude Code and type `start session`. The `session-start` skill will restore state from `PROJECT_STATE.md`.
 5. Provide your research idea as a starting point and let the Main Agent drive Loop 1.
 
@@ -153,7 +155,7 @@ For a detailed walkthrough of what each phase expects, read [`PROJECT_OVERVIEW.m
 
 ## Status
 
-Framework end-to-end complete — Phase 0–6 modules all built under `.claude/skills/` and `.claude/agents/`. See the TODO below for the parts that are known to still need work.
+Structurally complete — Phase 0–6 modules all built under `.claude/skills/` and `.claude/agents/` — but not yet exercised end-to-end against a real research idea. See TODO #3.
 
 ---
 
@@ -163,7 +165,7 @@ Framework end-to-end complete — Phase 0–6 modules all built under `.claude/s
 
 2. **Execution backend abstraction.** `run-experiment` defines a four-point execution contract but does not yet provide a configuration layer for selecting a backend. A future `execution.yaml` + `execution_backends/` layer should let users declare their backend (local / remote SSH / SLURM / container) once and have every skill pick it up without ad-hoc wiring.
 
-3. **End-to-end demo.** The framework has been designed and built but never exercised end-to-end against a real research idea. A reference run on a small, tractable idea is needed to validate the pipeline in practice and to give external readers a concrete example.
+3. **End-to-end demo.** The framework has been designed and built but never exercised end-to-end against a real research idea. A reference run on a small, tractable idea is needed to validate the pipeline in practice and to give external readers a concrete example. *This is the highest-priority gap for external adoption.*
 
 4. **Paper figure generation.** The framework does not yet generate paper figures — main-result plots, architecture diagrams, qualitative examples, etc. The Writer produces text with inline claim-evidence traces only; figures remain a manual step after Phase 6.
 

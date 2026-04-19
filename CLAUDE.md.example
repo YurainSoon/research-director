@@ -1,0 +1,202 @@
+# CLAUDE.md
+
+<!--
+  Copy this file to CLAUDE.md (drop the `.example` suffix), pick ONE of the
+  backend options below, fill in the placeholders, and delete the other blocks.
+  `run-experiment` halts if the four-point execution contract is not clearly
+  satisfied, so keep the chosen block explicit.
+
+  Sections `session-start`/`session-end` read CLAUDE.md each session — anything
+  you want Claude to remember across sessions (code style, dataset roots,
+  out-of-scope areas) can also live at the bottom of this file.
+-->
+
+## Execution environment
+
+The `run-experiment` skill defines a four-point contract. Whatever backend you
+pick below, it must satisfy:
+
+1. **Runnability** — the Runner's invocation command (from
+   `phase_2_verification/code/{runner}/README.md § Invocation Command`) runs
+   in this environment without further adaptation.
+2. **Log capture** — stdout + stderr are captured to
+   `phase_2_verification/results/log_{n}.txt`, readable from the Main Agent's
+   local filesystem (directly, via mount, or via periodic sync).
+3. **Sentinel on exit** — a one-line file
+   `phase_2_verification/results/log_{n}.done` containing `EXIT_CODE=<k>` is
+   written when the process exits.
+4. **Detached execution** — the launch survives session termination (`/clear`,
+   terminal close, etc.).
+
+Pick ONE of the following. Delete the other blocks.
+
+---
+
+### Option 1 — Local
+
+Everything runs on the machine where Claude Code is running.
+
+- **Python:** `{path/to/venv/bin/python}`  *(e.g., `./.venv/bin/python`)*
+- **Working directory:** `{project-root}`
+- **Detach mechanism:** `nohup ... &`
+- **Launch wrapper** (run-experiment Step 5):
+
+  ```bash
+  cd {project-root}
+  nohup bash -c '
+    <invocation_command> 2>&1 | tee phase_2_verification/results/log_{n}.txt
+    echo "EXIT_CODE=${PIPESTATUS[0]}" > phase_2_verification/results/log_{n}.done
+  ' >/dev/null 2>&1 &
+  ```
+
+- **Smoke-test wrapper** (Step 3):
+  `{path/to/venv/bin/python} phase_2_verification/code/{module}/smoke_test.py`
+- **Resource check** (Step 4, optional): `nvidia-smi` if GPU; skip for CPU.
+- **PROJECT_STATE §2 `check` command:**
+  `test -f phase_2_verification/results/log_{n}.done`
+
+---
+
+### Option 2 — Remote SSH host (no shared filesystem)
+
+Code and data live on a remote host. Logs and sentinel are pulled back by rsync
+after the run finishes (or on demand).
+
+- **SSH alias:** `{my-remote}`  *(defined in `~/.ssh/config`)*
+- **Remote project path:** `{/path/on/remote/to/project}`
+- **Remote Python:** `{/path/on/remote/to/python}`
+- **Detach mechanism:** `screen -dmS exp_{n}` *(or `nohup`, `tmux new -d`)*
+- **Launch wrapper:**
+
+  ```bash
+  ssh {my-remote} "cd {remote_path} && \
+    screen -dmS exp_{n} bash -c '
+      <invocation_command> 2>&1 | tee phase_2_verification/results/log_{n}.txt
+      echo \"EXIT_CODE=\${PIPESTATUS[0]}\" > phase_2_verification/results/log_{n}.done
+    '"
+  ```
+
+  When you want logs locally:
+  ```bash
+  rsync {my-remote}:{remote_path}/phase_2_verification/results/log_{n}.* \
+        phase_2_verification/results/
+  ```
+
+- **Smoke-test wrapper:**
+  `ssh {my-remote} "cd {remote_path} && {remote_python} phase_2_verification/code/{module}/smoke_test.py"`
+- **PROJECT_STATE §2 `check` command:**
+  `ssh {my-remote} "test -f {remote_path}/phase_2_verification/results/log_{n}.done"`
+
+---
+
+### Option 3 — Remote SSH host with SSHFS mount
+
+The remote project directory is mounted locally via SSHFS, so `log_{n}.txt`
+and `log_{n}.done` are visible on the Main Agent's filesystem as soon as the
+remote process writes them — no manual sync.
+
+- **SSH alias:** `{my-remote}`
+- **SSHFS mount (once per session, before starting Claude Code):**
+  ```bash
+  sshfs {my-remote}:{remote_path} {local_mount_path} \
+        -o reconnect,ServerAliveInterval=15
+  ```
+- **Remote Python:** `{/path/on/remote/to/python}`
+- **Detach mechanism:** `screen -dmS exp_{n}`
+- **Launch wrapper:** same `ssh ... screen -dmS` form as Option 2, but
+  **no rsync afterward** — the SSHFS mount keeps logs live-visible locally.
+- **Smoke-test wrapper:** same as Option 2.
+- **PROJECT_STATE §2 `check` command:**
+  `test -f phase_2_verification/results/log_{n}.done`
+  *(works locally via the mount)*
+
+---
+
+### Option 4 — SLURM cluster
+
+Jobs are submitted to a scheduler; the scheduler handles detachment.
+
+- **Login / submit host:** `{cluster.example.edu}`  *(SSH if not on-cluster)*
+- **Partition:** `{gpu-partition}`
+- **Shared filesystem path** *(visible to login node and compute nodes)*: `{/shared/path/to/project}`
+- **Detach mechanism:** `sbatch`
+- **Launch wrapper** (submit a job script):
+
+  ```bash
+  cat > /tmp/exp_{n}.sbatch <<EOF
+  #!/bin/bash
+  #SBATCH --job-name=exp_{n}
+  #SBATCH --partition={gpu-partition}
+  #SBATCH --gres=gpu:1
+  #SBATCH --output=/dev/null
+  #SBATCH --error=/dev/null
+  cd {/shared/path/to/project}
+  <invocation_command> 2>&1 | tee phase_2_verification/results/log_{n}.txt
+  echo "EXIT_CODE=\${PIPESTATUS[0]}" > phase_2_verification/results/log_{n}.done
+  EOF
+  sbatch /tmp/exp_{n}.sbatch
+  ```
+
+- **Smoke-test wrapper:**
+  `srun --partition={gpu-partition} --gres=gpu:1 python phase_2_verification/code/{module}/smoke_test.py`
+- **Resource check:** `squeue -u $USER` or `sinfo -p {gpu-partition}`.
+- **PROJECT_STATE §2 `check` command:**
+  `test -f phase_2_verification/results/log_{n}.done`
+  *(if the shared filesystem is locally visible; otherwise wrap in `ssh {cluster} "..."`)*
+
+---
+
+### Option 5 — Docker container (local)
+
+Code runs inside a container; project root is bind-mounted so artifacts land on
+the host filesystem.
+
+- **Image:** `{image:tag}`
+- **Bind mount:** `{project-root}` → `/workspace`
+- **Detach mechanism:** `docker run -d`
+- **Launch wrapper:**
+
+  ```bash
+  docker run -d --name exp_{n} \
+    --gpus all \
+    -v {project-root}:/workspace \
+    -w /workspace \
+    {image:tag} \
+    bash -c '
+      <invocation_command> 2>&1 | tee phase_2_verification/results/log_{n}.txt
+      echo "EXIT_CODE=${PIPESTATUS[0]}" > phase_2_verification/results/log_{n}.done
+    '
+  ```
+
+- **Smoke-test wrapper:**
+  `docker run --rm -v {project-root}:/workspace -w {workspace} {image:tag} python phase_2_verification/code/{module}/smoke_test.py`
+- **PROJECT_STATE §2 `check` command:**
+  `test -f phase_2_verification/results/log_{n}.done`  *(bind mount)*
+
+---
+
+### Composed setups
+
+Composing these options is expected. A few common cases:
+
+- **SSHFS + remote Docker container:** Option 3 for the filesystem layer
+  + Option 5's `docker run -d` wrapper executed *inside* the Option 3 `ssh ...`
+  command. Launch wrapper and sentinel path stay identical; only the inner
+  invocation changes.
+- **SLURM + container:** Option 4's `sbatch` script can `srun singularity exec`
+  or `srun apptainer exec`. Keep the `tee` + sentinel lines unchanged.
+- **Remote SSH without SSHFS + periodic rsync from a cron or systemd timer:**
+  Option 2 with a scheduled sync. The `check` command stays remote; the
+  Finalize step reads the locally-synced log.
+
+---
+
+## Other project conventions
+
+<!--
+  Anything else you want Claude to remember across sessions. Examples:
+  - Preferred code style or import conventions.
+  - Dataset root paths (by env-var name).
+  - API keys — reference by env-var name only, never the value.
+  - Areas explicitly out of scope.
+-->
